@@ -1,0 +1,449 @@
+{
+  "name": "Workflow 3: AI Managed Notification Hub",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "notification-hub",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "node-webhook",
+      "name": "Internal Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [200, 400],
+      "webhookId": "notification-hub-webhook"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "condition-score-exists",
+              "leftValue": "={{ $json.body.lead_score }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "node-filter",
+      "name": "Filter: Has Lead Score?",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.2,
+      "position": [420, 400]
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-2.0-flash",
+        "options": {
+          "temperature": 0.5
+        }
+      },
+      "id": "node-gemini-model",
+      "name": "Google Gemini Flash Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [640, 580],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "YOUR_GOOGLE_GEMINI_CREDENTIAL_ID",
+          "name": "Google Gemini API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "agent": "conversationalAgent",
+        "promptType": "define",
+        "text": "=Write exactly ONE concise sentence summarizing this lead for an internal sales notification. Be direct and highlight the most important details.\n\nLead Data:\n- Name: {{ $json.body.name }}\n- Email: {{ $json.body.email }}\n- Business Type: {{ $json.body.business_type }}\n- Budget: {{ $json.body.budget }}\n- Lead Score: {{ $json.body.lead_score }}/10\n- Pain Point: {{ $json.body.pain_point }}\n- Source: {{ $json.body.source }}\n\nExamples of good summaries:\n- \"Urgent: Shopify owner with $5k/month budget just signed up looking for AI automation.\"\n- \"Medium lead: SaaS founder with $1k budget needs help with customer onboarding flows.\"\n- \"Low priority: Freelancer with no defined budget exploring options.\"\n\nRespond with ONLY the one-sentence summary. No labels, no extra text.",
+        "options": {}
+      },
+      "id": "node-ai-summary",
+      "name": "Gemini: Generate Quick Summary",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [640, 400]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "condition-high-value",
+              "leftValue": "={{ $('Internal Webhook Trigger').item.json.body.lead_score }}",
+              "rightValue": 8,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "node-if-high",
+      "name": "Score > 8? (High Value)",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [880, 400]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "condition-medium-value",
+              "leftValue": "={{ $('Internal Webhook Trigger').item.json.body.lead_score }}",
+              "rightValue": 5,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            },
+            {
+              "id": "condition-medium-value-max",
+              "leftValue": "={{ $('Internal Webhook Trigger').item.json.body.lead_score }}",
+              "rightValue": 8,
+              "operator": {
+                "type": "number",
+                "operation": "lte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "node-if-medium",
+      "name": "Score 5–7? (Medium Value)",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1100, 560]
+    },
+    {
+      "parameters": {
+        "content": "=🚨 **URGENT — HIGH VALUE LEAD** 🚨\n\n{{ $('Gemini: Generate Quick Summary').item.json.output }}\n\n**Lead Details:**\n> 👤 **Name:** {{ $('Internal Webhook Trigger').item.json.body.name }}\n> 📧 **Email:** {{ $('Internal Webhook Trigger').item.json.body.email }}\n> 🏢 **Business:** {{ $('Internal Webhook Trigger').item.json.body.business_type }}\n> 💰 **Budget:** {{ $('Internal Webhook Trigger').item.json.body.budget }}\n> 🎯 **Score:** {{ $('Internal Webhook Trigger').item.json.body.lead_score }}/10\n> 📌 **Pain Point:** {{ $('Internal Webhook Trigger').item.json.body.pain_point }}\n> 🔗 **Source:** {{ $('Internal Webhook Trigger').item.json.body.source }}\n\n⚡ **Action Required: Follow up within 15 minutes!**",
+        "options": {
+          "username": "AgentWiseX Lead Bot",
+          "avatarUrl": "https://cdn-icons-png.flaticon.com/512/4712/4712109.png"
+        }
+      },
+      "id": "node-discord-urgent",
+      "name": "Discord: URGENT Notification",
+      "type": "n8n-nodes-base.discord",
+      "typeVersion": 2,
+      "position": [1100, 280],
+      "credentials": {
+        "discordWebhookApi": {
+          "id": "YOUR_DISCORD_WEBHOOK_CREDENTIAL_ID",
+          "name": "Discord Webhook"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "from": "YOUR_TWILIO_PHONE_NUMBER",
+        "to": "YOUR_MOBILE_NUMBER",
+        "message": "=🚨 URGENT LEAD — AgentWiseX\n\n{{ $('Gemini: Generate Quick Summary').item.json.output }}\n\nScore: {{ $('Internal Webhook Trigger').item.json.body.lead_score }}/10\nEmail: {{ $('Internal Webhook Trigger').item.json.body.email }}\n\nFollow up NOW!"
+      },
+      "id": "node-twilio-sms",
+      "name": "Twilio: Send Urgent SMS",
+      "type": "n8n-nodes-base.twilio",
+      "typeVersion": 1,
+      "position": [1100, 400],
+      "credentials": {
+        "twilioApi": {
+          "id": "YOUR_TWILIO_CREDENTIAL_ID",
+          "name": "Twilio API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "=📬 **New Medium-Value Lead**\n\n{{ $('Gemini: Generate Quick Summary').item.json.output }}\n\n**Lead Details:**\n> 👤 **Name:** {{ $('Internal Webhook Trigger').item.json.body.name }}\n> 📧 **Email:** {{ $('Internal Webhook Trigger').item.json.body.email }}\n> 🏢 **Business:** {{ $('Internal Webhook Trigger').item.json.body.business_type }}\n> 💰 **Budget:** {{ $('Internal Webhook Trigger').item.json.body.budget }}\n> 🎯 **Score:** {{ $('Internal Webhook Trigger').item.json.body.lead_score }}/10\n> 📌 **Pain Point:** {{ $('Internal Webhook Trigger').item.json.body.pain_point }}\n\n📋 Added to Follow-Up Sheet. Review within 24 hours.",
+        "options": {
+          "username": "AgentWiseX Lead Bot",
+          "avatarUrl": "https://cdn-icons-png.flaticon.com/512/4712/4712109.png"
+        }
+      },
+      "id": "node-discord-medium",
+      "name": "Discord: Medium Lead Notification",
+      "type": "n8n-nodes-base.discord",
+      "typeVersion": 2,
+      "position": [1320, 500],
+      "credentials": {
+        "discordWebhookApi": {
+          "id": "YOUR_DISCORD_WEBHOOK_CREDENTIAL_ID",
+          "name": "Discord Webhook"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Follow Up",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Timestamp": "={{ new Date().toISOString() }}",
+            "Name": "={{ $('Internal Webhook Trigger').item.json.body.name }}",
+            "Email": "={{ $('Internal Webhook Trigger').item.json.body.email }}",
+            "Business Type": "={{ $('Internal Webhook Trigger').item.json.body.business_type }}",
+            "Budget": "={{ $('Internal Webhook Trigger').item.json.body.budget }}",
+            "Lead Score": "={{ $('Internal Webhook Trigger').item.json.body.lead_score }}",
+            "Pain Point": "={{ $('Internal Webhook Trigger').item.json.body.pain_point }}",
+            "Source": "={{ $('Internal Webhook Trigger').item.json.body.source }}",
+            "AI Summary": "={{ $('Gemini: Generate Quick Summary').item.json.output }}",
+            "Status": "Pending Follow Up"
+          }
+        },
+        "options": {}
+      },
+      "id": "node-sheets-followup",
+      "name": "Google Sheets: Add to Follow Up",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1320, 640],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Later (Archive)",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Timestamp": "={{ new Date().toISOString() }}",
+            "Name": "={{ $('Internal Webhook Trigger').item.json.body.name }}",
+            "Email": "={{ $('Internal Webhook Trigger').item.json.body.email }}",
+            "Business Type": "={{ $('Internal Webhook Trigger').item.json.body.business_type }}",
+            "Budget": "={{ $('Internal Webhook Trigger').item.json.body.budget }}",
+            "Lead Score": "={{ $('Internal Webhook Trigger').item.json.body.lead_score }}",
+            "Pain Point": "={{ $('Internal Webhook Trigger').item.json.body.pain_point }}",
+            "Source": "={{ $('Internal Webhook Trigger').item.json.body.source }}",
+            "AI Summary": "={{ $('Gemini: Generate Quick Summary').item.json.output }}",
+            "Status": "Archived – Low Priority"
+          }
+        },
+        "options": {}
+      },
+      "id": "node-sheets-archive",
+      "name": "Google Sheets: Archive Low Value",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1320, 780],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "YOUR_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"status\": \"processed\", \"lead_score\": $('Internal Webhook Trigger').item.json.body.lead_score, \"summary\": $('Gemini: Generate Quick Summary').item.json.output, \"routing\": $('Internal Webhook Trigger').item.json.body.lead_score > 8 ? \"HIGH\" : $('Internal Webhook Trigger').item.json.body.lead_score >= 5 ? \"MEDIUM\" : \"LOW\" } }}",
+        "options": {}
+      },
+      "id": "node-respond",
+      "name": "Webhook Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1560, 400]
+    }
+  ],
+  "connections": {
+    "Internal Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "Filter: Has Lead Score?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter: Has Lead Score?": {
+      "main": [
+        [
+          {
+            "node": "Gemini: Generate Quick Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Flash Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Gemini: Generate Quick Summary",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini: Generate Quick Summary": {
+      "main": [
+        [
+          {
+            "node": "Score > 8? (High Value)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Score > 8? (High Value)": {
+      "main": [
+        [
+          {
+            "node": "Discord: URGENT Notification",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Twilio: Send Urgent SMS",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Score 5–7? (Medium Value)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Score 5–7? (Medium Value)": {
+      "main": [
+        [
+          {
+            "node": "Discord: Medium Lead Notification",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Google Sheets: Add to Follow Up",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Google Sheets: Archive Low Value",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Discord: URGENT Notification": {
+      "main": [
+        [
+          {
+            "node": "Webhook Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Discord: Medium Lead Notification": {
+      "main": [
+        [
+          {
+            "node": "Webhook Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets: Archive Low Value": {
+      "main": [
+        [
+          {
+            "node": "Webhook Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": ""
+  },
+  "staticData": null,
+  "tags": [
+    {
+      "name": "AI Agent",
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "updatedAt": "2026-01-01T00:00:00.000Z"
+    },
+    {
+      "name": "Notifications",
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "updatedAt": "2026-01-01T00:00:00.000Z"
+    }
+  ],
+  "triggerCount": 1,
+  "updatedAt": "2026-03-14T00:00:00.000Z",
+  "versionId": "v1"
+}
